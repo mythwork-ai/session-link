@@ -72,6 +72,12 @@ You can't test a migration without staging database credentials. Tell Claude "sh
 
 You decide that billing webhooks retry five times with backoff, then go to a dead-letter queue. Claude offers to share it as a `decision` and you say yes. Decisions never expire. They show in a teammate's session-start `read_feed` for that repo during the first 48 hours, and anyone can find them later with "any decisions in this repo from the last week?". Write anything permanent into the repo's docs or CLAUDE.md too; the ledger is for awareness, not the record.
 
+### Asking the whole team
+
+You have a plan for photo storage and want everyone's view before building it. Tell Claude "ask the team". It drafts one question, two to four options and the plan itself, and shows you all of it. On your yes it calls `ask_team`.
+
+Every teammate sees the question until they answer: at the top of `/feed`, and in their next session through `read_feed`. It also goes to the team's Slack channel once, if an admin has set that up. They answer on the question's page or by telling Claude, with a few words if they like. Everyone sees who answered what. A question stays open for 30 days or until you close it, and its answers can be read for 14 days after that.
+
 ### Work you don't want to share
 
 You're prototyping something you may throw away. Claude commits and asks "Share status with team?". You say no. Nothing is posted, and Claude won't ask again about that commit. To stop the commit prompts for a whole session, set `SESSION_LINK_ASK_MIN=0`; to turn every hook off on a machine, set `SESSION_LINK_OFF=1`.
@@ -160,6 +166,8 @@ Access is invite-only, and roles decide what each person can do:
 | admin | everything an editor can, plus add and remove people and change roles at `/admin` |
 
 Setup makes the admins you name. GitHub sign-in only proves who you are. Being on this list is what grants access, so nobody gets in on org membership alone. Admins manage the list at `/admin` on their instance: add by GitHub login, change roles, remove, or restore. Every change is logged on that page, and there is always at least one admin. Removing someone ends their access immediately.
+
+**Slack.** To post each question to the team in a Slack channel, make an [incoming webhook](https://api.slack.com/messaging/webhooks) for that channel and store it with `npx wrangler secret put SLACK_WEBHOOK_URL`. Slack gets the name of who asks, the question, the options and a link, never the plan attached to it. Without the secret nothing is posted. Anyone with the address can post to the channel, so keep it only there.
 
 **Operators.** Someone can manage access without being shown as an admin, for example the person who runs the instance. Put their login in the `OPERATORS` secret (`npx wrangler secret put OPERATORS`, comma-separated). They keep their normal role on the roster and in the top bar, they aren't named on the "ask an admin" page, and they don't count toward the at-least-one-admin rule. They must still be on the list, and removing them ends their access as usual.
 

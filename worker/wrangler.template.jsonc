@@ -20,4 +20,5 @@
     "PUBLIC_URL": "http://localhost:8787"
   }
   // Secrets (set by setup): WEBHOOK_SECRET, ADMIN_TOKEN, COOKIE_KEY, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
+  // Optional: SLACK_WEBHOOK_URL (questions to the team are also posted there), OPERATORS
 }
