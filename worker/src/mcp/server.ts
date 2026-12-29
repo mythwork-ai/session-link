@@ -462,7 +462,7 @@ export function buildServer(env: Env, login: string, now: number): McpServer {
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
-    () => guarded(async () => ok((await isKilled(env)) ? { paused: true, questions: [] } : { questions: await questions(env, login, now), you: login })),
+    () => guarded(async () => ok((await isKilled(env)) ? { paused: true, questions: [] } : { questions: await questions(env, login, now), you: login, can_answer: (await requireRole(env, login, "viewer")) !== "viewer" })),
   );
 
   server.registerTool(
