@@ -45,7 +45,7 @@ describe("questions to the team", () => {
     expect(data.slack).toBe("off");
     expect((await sam("read_feed", {})).data.questions_for_you).toEqual([]);
     expect((await vi("read_feed", {})).data.questions_for_you).toEqual([]); // could not answer it
-    expect((await vi("team_questions", {})).data.questions).toHaveLength(1);
+    expect((await vi("team_questions", {})).data).toMatchObject({ questions: [{ id: data.asked }], can_answer: false });
     const [seen] = (await alex("read_feed", {})).data.questions_for_you;
     expect(seen).toMatchObject({ id: data.asked, from: "Sam", question: Q.question, has_brief: true });
     expect(seen).not.toHaveProperty("answers");
@@ -54,7 +54,7 @@ describe("questions to the team", () => {
     expect((await alex("read_feed", {})).data.questions_for_you).toEqual([]);
     await alex("answer_question", { id: data.asked, choice: 0 });
     const all = (await sam("team_questions", {})).data;
-    expect(all.you).toBe("sam");
+    expect([all.you, all.can_answer]).toEqual(["sam", true]);
     expect(all.questions[0].answers).toEqual([{ who: "Alex", author: "alex", choice: 0, words: null }]);
   });
 
