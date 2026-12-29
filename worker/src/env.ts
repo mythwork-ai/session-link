@@ -9,5 +9,6 @@ export interface Env {
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
   COOKIE_KEY: string; // 32+ chars; signs web sessions and remembered consent
+  SLACK_WEBHOOK_URL?: string; // optional secret: a Slack incoming webhook; questions to the team are also posted there
   OPERATORS?: string; // optional secret: logins that can manage access without showing as admins
 }

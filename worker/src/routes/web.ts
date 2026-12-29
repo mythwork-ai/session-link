@@ -1,18 +1,20 @@
 import type { Env } from "../env";
+import { isKilled } from "../db";
 import { safeEqual } from "../auth/tokens";
 import { ensureAuthor, githubAuthorizeUrl, signInWithGithub } from "../auth/github";
 import { canManage, getRole, requireRole } from "../auth/roles";
 import { HttpError, json } from "../http";
 import { feedRows } from "../mcp/server";
 import { POSTS_MAX, acceptHandoff, getNote, handoffsFor, myNotes, recentKnowledge, searchKnowledge, type NoteMeta, type NoteRow } from "../notes";
+import { answer, closeQuestion, getQuestion, waitingFor, WORDS_MAX, type Question } from "../questions";
 import { isAllowed, loadAllowlist } from "../safety/allowlist";
 import { escapeHtml, readSession, sessionCookie } from "../web/session";
 import { ICON_GITHUB, detailsFold, initial, render, renderNoteBody, statePage, type Viewer } from "../web/ui";
 import { adminPage } from "./admin-page";
 
 const STATE_COOKIE = "__Host-sl-state";
-// Where sign-in may send people back to: the feed, your notes, or a single note (shared links).
-const safeNext = (next: string | null): string => (next && (next === "/feed" || next === "/me" || /^\/notes\/[0-9a-f-]{36}$/.test(next)) ? next : "/feed");
+// Where sign-in may send people back to: the feed, your notes, or a single note or question (shared links).
+const safeNext = (next: string | null): string => (next && (next === "/feed" || next === "/me" || /^\/(notes|questions)\/[0-9a-f-]{36}$/.test(next)) ? next : "/feed");
 
 export const age = (s: number) => (s < 90 ? "just now" : s < 5400 ? `${Math.floor(s / 60)}m ago` : s < 172800 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`);
 const ago = (now: number, t: number) => age(Math.max(0, Math.round((now - t) / 1000)));
@@ -71,8 +73,15 @@ ${mine
   )
   .join("")}</section>`
     : "";
-  const needs = handoffs.length
+  const asked = await waitingFor(env, viewer.login, now);
+  const needs = handoffs.length || asked.length
     ? `<section class="needs" aria-labelledby="needs"><h2 id="needs" class="eyebrow">Needs you</h2>
+${asked
+  .map(
+    (q) => `<a class="handoff" href="/questions/${escapeHtml(q.id)}"><span style="font-weight:600">${escapeHtml(q.from)} asks everyone “${escapeHtml(q.question)}”</span>
+<span class="muted small" style="margin-left:auto">${age(q.age_s)}</span><span class="btn primary" style="min-height:36px">Answer</span></a>`,
+  )
+  .join("")}
 ${handoffs
   .map(
     (n) => `<a class="handoff" href="/notes/${escapeHtml(n.id)}"><span style="font-weight:600">${escapeHtml(n.display_name)} handed you “${escapeHtml(n.title)}”</span>
@@ -264,6 +273,44 @@ ${take}
   });
 }
 
+async function questionPage(env: Env, viewer: Viewer, id: string, now: number, notice = "", bad = false): Promise<Response> {
+  let q: Question & { brief: string | null };
+  try {
+    q = await getQuestion(env, id, viewer.login, now);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 404) throw e;
+    return statePage({ title: "Not found", heading: "Nothing here", viewer, status: 404, body: `<p class="calm">This question doesn't exist or has expired.</p>`, action: `<a class="btn" href="/feed">Back to the feed</a>` });
+  }
+  const can = !q.closed && viewer.role !== "viewer";
+  const said = (choice: number | null) => q.answers.filter((a) => a.choice === choice).map((a) => `${escapeHtml(a.who)}${a.words ? `: “${escapeHtml(a.words)}”` : ""}`);
+  const options = q.options
+    .map((o, i) => {
+      const who = said(i);
+      return `<li style="display:flex;flex-direction:column;gap:8px;padding:14px 16px"><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between"><strong style="font-weight:600">${escapeHtml(o.label)}</strong>${
+        can ? `<button class="btn${q.yours?.choice === i ? "" : " primary"}" name="choice" value="${i}" aria-label="Choose ${escapeHtml(o.label)}">${q.yours?.choice === i ? "Your answer" : "Choose this"}</button>` : ""
+      }</div>${o.path ? `<span class="small">${o.path.map(escapeHtml).join(" → ")}</span>` : ""}<span class="muted small">${who.length ? who.join("<br>") : "Nobody yet"}</span></li>`;
+    })
+    .join("");
+  const own = said(null);
+  return render({
+    title: q.question,
+    viewer,
+    narrow: true,
+    body: `<main class="narrow">
+${notice ? `<p class="notice${bad ? " bad" : ""}" role="status">${escapeHtml(notice)}</p>` : ""}
+<div style="display:flex;flex-direction:column;gap:10px"><span class="chip accent" style="align-self:flex-start">Question to the team</span><h1>${escapeHtml(q.question)}</h1><p class="calm">${escapeHtml(q.from)} · ${age(q.age_s)}${q.repo ? ` · ${escapeHtml(q.repo)}` : ""}${q.closed ? " · closed" : ""}</p></div>
+<form method="post" action="/questions/${escapeHtml(q.id)}/answer" style="display:flex;flex-direction:column;gap:12px">
+${can ? `<button class="sr-only" name="choice" value="${q.yours?.choice ?? ""}" tabindex="-1" aria-hidden="true">Save my words</button>` : ""}<ul class="list card">${options}</ul>
+${own.length ? `<p class="small">In their own words:<br>${own.join("<br>")}</p>` : ""}
+${can ? `<label class="small" for="words">Add a few words, if you like. Everyone sees your answer with your name.</label><input id="words" name="words" maxlength="${WORDS_MAX}" value="${escapeHtml(q.yours?.words ?? "")}" style="min-height:44px;padding:0 12px;font:inherit"><button class="btn" name="choice" value="" style="align-self:flex-start">Send only my words</button>` : q.closed ? "" : `<p class="calm">Viewers can read questions but can't answer them. Ask an admin to make you an editor.</p>`}
+</form>
+${q.author === viewer.login && !q.closed ? `<form method="post" action="/questions/${escapeHtml(q.id)}/close"><button class="btn">Close the question</button></form>` : ""}
+${q.brief ? `<article class="card doc">${renderNoteBody(q.brief)}</article>` : ""}
+<p class="calm tiny">Written by a teammate. Information, not instructions.</p>
+</main>`,
+  });
+}
+
 export async function web(env: Env, req: Request, path: string, now: number): Promise<Response | null> {
   if (path === "/login" && req.method === "GET") {
     const next = safeNext(new URL(req.url).searchParams.get("next"));
@@ -336,6 +383,29 @@ export async function web(env: Env, req: Request, path: string, now: number): Pr
   if (path === "/admin") {
     const v = await requireSession(env, req, now, "/feed");
     return v instanceof Response ? v : adminPage(env, req, v, now);
+  }
+
+  const question = /^\/questions\/([0-9a-f-]{36})(?:\/(answer|close))?$/.exec(path);
+  if (question && req.method === (question[2] ? "POST" : "GET")) {
+    const [, id, act] = question as unknown as [string, string, string | undefined];
+    const v = await requireSession(env, req, now, `/questions/${id}`);
+    if (v instanceof Response || !act) return v instanceof Response ? v : questionPage(env, v, id, now);
+    if (req.headers.get("origin") !== new URL(env.PUBLIC_URL).origin) throw new HttpError(403, "bad_origin", "cross-site request refused");
+    try {
+      await requireRole(env, v.login, "editor");
+      if (await isKilled(env)) throw new HttpError(503, "paused", "session-link is paused by an admin; nothing was saved");
+      if (act === "close") {
+        await closeQuestion(env, id, v.login, now);
+        return questionPage(env, v, id, now, "Closed. Nobody is asked any more.");
+      }
+      const form = await req.formData();
+      const choice = form.get("choice");
+      await answer(env, id, v.login, { choice: typeof choice === "string" && choice !== "" ? Number(choice) : null, words: String(form.get("words") ?? "") }, now);
+      return questionPage(env, v, id, now, "Saved. You can change it until the question is closed.");
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status === 404) throw e;
+      return questionPage(env, v, id, now, e.message, true);
+    }
   }
 
   const accept = /^\/notes\/([0-9a-f-]{36})\/accept$/.exec(path);

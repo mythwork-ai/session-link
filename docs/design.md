@@ -71,6 +71,14 @@ Status posts only know what people chose to share, and overlap usually starts be
 
 Usage counts say whether people use the tool, not whether the team got faster. The server records an `overlap_detected` event when stored paths (from `post_update` or `set_presence`) meet another author's active paths in the same repo, using the path map's matching rule. It's deduplicated per pair, repo and 4-hour window, and paths are never logged. `scripts/outcomes.mjs` compares PR counts, time to first review and to merge, PR size and a conflict proxy before and during the trial, using the `gh` CLI. `scripts/trial-report.sql` reports overlaps, presence adoption and use of `pr_context` and notes to yourself.
 
+## Questions to the team
+
+- **One question, two to four options, one answer per person.** `ask_team` stores it with an optional brief (the spec or plan). `read_feed` returns `questions_for_you` until the reader has answered, and `/feed` lists them under "Needs you".
+- **Everyone sees who answered what.** The page and the tools say so before anyone answers.
+- **Options are drawn for all or for none,** as 2 to 4 short steps, so none looks better for being drawn.
+- **Slack is told by the server,** through one incoming webhook, so no laptop holds a Slack secret. It happens once per question. If Slack fails, the question stands, the caller is told, and calling again with the same `client_id` tries only Slack again.
+- **Not a knowledge note:** those are read as fact, and a draft is not one yet.
+
 ## Access
 
 - GitHub sign-in proves identity only. Being on the roster grants access, and nobody is added automatically.
