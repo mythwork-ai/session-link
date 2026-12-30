@@ -12,7 +12,7 @@ GROUP BY day, author_id ORDER BY day, author_id;
 -- 2. Edit warnings are shown locally by the plugin and not reported to the server (v2).
 
 -- 3. Posts per person and kind, nudged or not. (From events, which are
--- kept 30 days, while the updates rows themselves expire after 2 days.)
+-- kept 30 days, while a post itself is one row, whatever its session said later.)
 SELECT author_id, json_extract(detail, '$.kind') AS kind, COUNT(*) AS posts
 FROM events WHERE type = 'intent_posted'
 GROUP BY author_id, kind ORDER BY author_id, kind;

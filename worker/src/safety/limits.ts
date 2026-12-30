@@ -1,15 +1,17 @@
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** Time-to-live per kind. null = never expires (decisions; see design.md live dissent). */
+/** How far back the team's record goes. */
+export const RECORD_DAYS = 365;
+/** How long a row is kept, per kind. null = never deleted (decisions; see design.md live dissent). How long it counts as current is a separate matter, below. */
 export const TTL_MS = {
   heartbeat: 4 * HOUR,
-  push: DAY,
-  pr: 7 * DAY,
-  status: 2 * DAY,
-  progress: 2 * DAY,
-  blocker: 2 * DAY,
-  ask: 2 * DAY,
+  push: 30 * DAY,
+  pr: RECORD_DAYS * DAY,
+  status: RECORD_DAYS * DAY,
+  progress: RECORD_DAYS * DAY,
+  blocker: RECORD_DAYS * DAY,
+  ask: RECORD_DAYS * DAY,
   decision: null,
 } as const satisfies Record<string, number | null>;
 export type Kind = keyof typeof TTL_MS;
@@ -27,5 +29,12 @@ export const DIGEST_REPO_ROWS = 10;
 export const DIGEST_OTHER_ROWS = 4;
 export const DIGEST_PATHS_PER_ROW = 6;
 export const OTHER_REPO_WINDOW_MS = DAY;
+/** Someone's latest update still says what they are working on for this long. The age is always shown with it. */
+export const CURRENT_MS = 14 * DAY;
+/** Rows whose paths feed the edit warnings and the overlap count. Older work is in the record, but no reason to warn. */
+export const MAP_WINDOW_MS = 2 * DAY;
+export const MAP_PUSH_WINDOW_MS = DAY;
 export const EVENT_RETENTION_MS = 30 * DAY;
 export const DELIVERY_RETENTION_MS = 7 * DAY;
+/** Updates per file of the nightly snapshot. */
+export const EXPORT_ROWS = 5000;

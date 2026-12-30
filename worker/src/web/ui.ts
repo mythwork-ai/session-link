@@ -71,6 +71,7 @@ a.row:hover{text-decoration:none;background:var(--bg)}
 .btn.cur{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
 .jump{display:flex;flex-wrap:wrap;gap:8px}
 .jump a{min-height:36px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:14px}
+.jump a[aria-current]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
 .jump .n{font-weight:600;color:var(--accent-text)}
 details.fold summary{min-height:44px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;font-weight:500;color:var(--accent-text);list-style:none}
 details.fold summary::-webkit-details-marker{display:none}

@@ -15,7 +15,7 @@ People read the same data in a browser.
 
 - **Server:** a Cloudflare Worker with a D1 (SQLite) database.
   - It serves an MCP connector at `/mcp`, protected by OAuth 2.1 (`@cloudflare/workers-oauth-provider`), with GitHub as the identity provider.
-  - It serves server-rendered pages (`/feed`, `/me`, `/notes/<id>`, `/admin`) and an admin API (`/v1/admin/*`, admin token).
+  - It serves server-rendered pages (`/feed`, `/record`, `/me`, `/notes/<id>`, `/admin`) and an admin API (`/v1/admin/*`, admin token).
   - An optional GitHub webhook lives at `/v1/gh`.
   - A daily cron writes a JSONL snapshot to R2, then purges expired rows.
 - **Client:** a Claude Code plugin that bundles the connector (`.mcp.json`) and six `command` hooks. The hooks make **no network calls**; the one exception, which the user turns on, starts a background Claude that uses the connector like any session. They work out local facts and hand them to Claude, which reads and writes through the connector.
@@ -35,15 +35,21 @@ Expiry by kind:
 
 | Kind | Expires after |
 |---|---|
-| status, progress, blocker, ask | 2 days |
+| status, progress, blocker, ask | 1 year |
 | decision | never |
-| push (webhook) | 1 day |
-| PR (webhook) | 7 days |
+| push (webhook) | 30 days |
+| PR (webhook) | 1 year |
 | open handoff | 30 days |
 | accepted handoff | 14 days after acceptance |
 | knowledge | never, unless superseded |
 | presence (heartbeat) | 4 hours after the last refresh |
 | note to yourself | 14 days, open or accepted |
+
+Keeping a row and calling it current are two things. A year of posts is the team's record (`/record`, and `read_feed` with `since_hours`). What people see as going on now is shorter: "Team now" and `who_is_touching` look back 14 days and show the age, and the map behind the edit warnings and the overlap count looks back 2 days, 1 day for pushes. Decisions count at any age. Posts were first deleted after 2 days; no reason was written down, and work that takes a week then disappeared while it was still going on. Presence still lapses after 4 hours, because it is shared without a yes for each time.
+
+A session posts under one `client_id`. New words are a new post, and the one before stays in the record; the same words again are a retry and add nothing. Only the latest post of a session feeds the edit warnings. `supersedes` does the same across sessions, for a blocker that is solved or a decision that changed. To take a post back, use `delete_my_update`.
+
+Rows shared before this change keep the expiry they were saved with.
 
 ## Flows
 

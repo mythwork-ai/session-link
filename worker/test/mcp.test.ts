@@ -93,14 +93,14 @@ describe("MCP tools", () => {
     expect(await E.LEDGER_DB.prepare("SELECT details FROM updates WHERE summary = 'no details'").first("details")).toBeNull();
     expect((await erin("post_update", { kind: "status", summary: "too long", details: "x".repeat(1001) })).text).toMatch(/details is 1001 characters; keep it to 1000/);
     expect((await erin("post_update", { kind: "status", summary: "at the cap", details: "x".repeat(1000) })).isError).toBe(false);
-    // A re-post on the same client_id replaces the row, details included (as auto-posts do each commit).
+    // A new post on the same client_id does not inherit the details of the one before, which stays.
     await erin("post_update", { kind: "status", summary: "first", details: "Scope: worker only.", client_id: "rp" });
     await erin("post_update", { kind: "status", summary: "second", client_id: "rp" });
     expect(await E.LEDGER_DB.prepare("SELECT details FROM updates WHERE client_id = 'rp'").first("details")).toBeNull();
     expect((await erin("post_update", { kind: "status", summary: "leaky", details: "set API_KEY=abcdef123456" })).text).toMatch(/the details look like they contain/);
     expect((await erin("post_update", { kind: "status", summary: "set API_KEY=abcdef123456", details: "x".repeat(1001) })).text).toMatch(/the summary looks like it contains/);
     expect(await E.LEDGER_DB.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'redaction_reject'").first("n")).toBe(2);
-    expect(await E.LEDGER_DB.prepare("SELECT COUNT(*) AS n FROM updates").first("n")).toBe(4);
+    expect(await E.LEDGER_DB.prepare("SELECT COUNT(*) AS n FROM updates").first("n")).toBe(5);
   });
 
   it("post_update is idempotent on client_id and supersedes only your own rows", async () => {
@@ -109,12 +109,12 @@ describe("MCP tools", () => {
     const erin = await client("erin");
     const pat = await client("pat");
     const first = await erin("post_update", { kind: "status", summary: "first", client_id: "c1" });
-    await erin("post_update", { kind: "status", summary: "first again", client_id: "c1" });
+    await erin("post_update", { kind: "status", summary: "first", client_id: "c1" });
     expect(await E.LEDGER_DB.prepare("SELECT COUNT(*) AS n FROM updates").first("n")).toBe(1);
     expect((await pat("post_update", { kind: "status", summary: "hijack", supersedes: first.data.posted })).text).toMatch(/your own updates/);
     await erin("post_update", { kind: "status", summary: "second", supersedes: first.data.posted });
-    const rows = (await erin("read_feed", { author: "me" })).data.rows.map((r: any) => r.summary);
-    expect(rows).toEqual(["second"]);
+    const rows = (await erin("read_feed", { author: "me" })).data.rows.map((r: any) => [r.summary, r.followed]).sort();
+    expect(rows).toEqual([["first", true], ["second", undefined]]);
   });
 
   it("read_feed rejects a malformed or off-allowlist repo_url instead of widening to everything", async () => {

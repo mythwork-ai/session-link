@@ -31,7 +31,7 @@ printf '%s\n%s\n' "$(date +%s)" "$head" >"$stamp"
 
 paths="$(sl_changed_paths)"
 branch="$(sl_branch)"
-# One client_id per session: each shared update replaces this session's previous one.
+# One client_id per session: a retry adds nothing, and a new post follows this session's previous one.
 args="$(printf '%s\n' "$paths" | grep . | jq -R . | jq -sc --arg r "$SL_REPO" --arg b "$branch" --arg c "session-$SL_SESSION" \
   '{repo_url: $r} + (if $b == "" then {} else {branch: $b} end) + (if length > 0 then {paths: .} else {} end) + {client_id: $c}')"
 if sl_opt_on "${CLAUDE_PLUGIN_OPTION_AUTO_POST_UPDATES:-}"; then

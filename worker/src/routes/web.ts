@@ -1,5 +1,5 @@
 import type { Env } from "../env";
-import { isKilled } from "../db";
+import { isKilled, recordPage } from "../db";
 import { safeEqual } from "../auth/tokens";
 import { ensureAuthor, githubAuthorizeUrl, signInWithGithub } from "../auth/github";
 import { canManage, getRole, requireRole } from "../auth/roles";
@@ -7,14 +7,16 @@ import { HttpError, json } from "../http";
 import { feedRows } from "../mcp/server";
 import { POSTS_MAX, acceptHandoff, getNote, handoffsFor, myNotes, recentKnowledge, searchKnowledge, type NoteMeta, type NoteRow } from "../notes";
 import { answer, closeQuestion, getQuestion, waitingFor, WORDS_MAX, type Question } from "../questions";
+import { toRow, type DigestRow } from "../ledger";
 import { isAllowed, loadAllowlist } from "../safety/allowlist";
+import { CURRENT_MS, RECORD_DAYS } from "../safety/limits";
 import { escapeHtml, readSession, sessionCookie } from "../web/session";
 import { ICON_GITHUB, detailsFold, initial, render, renderNoteBody, statePage, type Viewer } from "../web/ui";
 import { adminPage } from "./admin-page";
 
 const STATE_COOKIE = "__Host-sl-state";
 // Where sign-in may send people back to: the feed, your notes, or a single note or question (shared links).
-const safeNext = (next: string | null): string => (next && (next === "/feed" || next === "/me" || /^\/(notes|questions)\/[0-9a-f-]{36}$/.test(next)) ? next : "/feed");
+const safeNext = (next: string | null): string => (next && (next === "/feed" || next === "/me" || next === "/record" || /^\/(notes|questions)\/[0-9a-f-]{36}$/.test(next)) ? next : "/feed");
 
 export const age = (s: number) => (s < 90 ? "just now" : s < 5400 ? `${Math.floor(s / 60)}m ago` : s < 172800 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`);
 const ago = (now: number, t: number) => age(Math.max(0, Math.round((now - t) / 1000)));
@@ -52,11 +54,47 @@ interface Latest {
   updated_at: number | null;
 }
 
+const timelineRow = (r: DigestRow) => `<li><span class="small"><strong style="font-weight:600">${escapeHtml(r.who)}</strong> <span class="muted">${escapeHtml(VERB[r.kind] ?? r.kind)}</span></span>
+<span class="small">${escapeHtml(r.summary ?? `${r.branch ? `${r.branch} · ` : ""}${r.paths.length} file${r.paths.length === 1 ? "" : "s"}`)}</span>${detailsFold(r.details, r.summary)}<span class="tiny muted">${age(r.age_s)}${r.repo ? ` · ${escapeHtml(r.repo)}` : ""}${r.followed && ["blocker", "ask", "decision"].includes(r.kind) ? " · followed by a later post" : ""}</span></li>`;
+
+/** Everything the team shared, newest first, a page at a time; for one person with ?who=. */
+async function recordPageHtml(env: Env, req: Request, viewer: Viewer, now: number): Promise<Response> {
+  const q = new URL(req.url).searchParams;
+  const who = (q.get("who") ?? "").toLowerCase();
+  if (who && !/^[a-z0-9-]{1,39}$/.test(who)) throw new HttpError(400, "bad_author", "who must be a GitHub login");
+  const from = /^(\d{1,15})_([0-9a-f-]{36})$/.exec(q.get("from") ?? "");
+  if (q.has("from") && !from) throw new HttpError(400, "bad_from", "from is not a place in the record");
+  const { results: people } = await env.LEDGER_DB.prepare("SELECT id, display_name FROM authors WHERE revoked_at IS NULL ORDER BY display_name").all<{ id: string; display_name: string }>();
+  const allow = await loadAllowlist(env);
+  const page = await recordPage(env, now, { ...(who ? { author: who } : {}), ...(from ? { from: { at: Number(from[1]), id: from[2]! } } : {}), limit: 50 });
+  // Rows from repos dropped off the allowlist are hidden, so a page may hold fewer than 50.
+  const rows = page.rows.filter((r) => r.repo === null || isAllowed(r.repo, allow));
+  const day = (t: number) => new Date(t).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const days: { name: string; items: string[] }[] = [];
+  for (const r of rows) {
+    if (days.at(-1)?.name !== day(r.updated_at)) days.push({ name: day(r.updated_at), items: [] });
+    days.at(-1)!.items.push(timelineRow(toRow(r, false, now)));
+  }
+  const link = (id: string, name: string) => `<a href="/record${id ? `?who=${encodeURIComponent(id)}` : ""}"${id === who ? ' aria-current="page"' : ""}>${escapeHtml(name)}</a>`;
+  const older = page.next ? `/record?${new URLSearchParams({ ...(who ? { who } : {}), from: `${page.next.at}_${page.next.id}` })}` : "";
+  return render({
+    title: "Record",
+    viewer,
+    body: `<main style="max-width:900px">
+<div style="display:flex;flex-direction:column;gap:12px"><h1>Everything the team shared</h1>
+<p class="calm">Posts and pull requests stay for a year, pushes for 30 days, decisions for good. Days are in UTC.</p>
+<nav class="jump" aria-label="People">${link("", "Everyone")}${people.map((p) => link(p.id, p.display_name)).join("")}</nav></div>
+${days.map((d) => `<section style="display:flex;flex-direction:column;gap:12px"><h2>${d.name}</h2><ol class="timeline card">${d.items.join("")}</ol></section>`).join("\n")}
+${rows.length ? "" : `<p class="calm">${page.next ? "Nothing to show on this page." : "Nothing here."}</p>`}
+${older ? `<a class="btn" style="align-self:flex-start" href="${escapeHtml(older)}">Older</a>` : ""}
+</main>`,
+  });
+}
+
 async function feedPage(env: Env, req: Request, viewer: Viewer, now: number): Promise<Response> {
   const url = new URL(req.url);
   const q = (url.searchParams.get("q") ?? "").slice(0, 200);
-  const showAll = url.searchParams.get("all") === "1";
-  const since = now - 48 * 3_600_000;
+  const since = now - CURRENT_MS;
   const allow = await loadAllowlist(env);
 
   // Needs you: handoffs addressed to the viewer. Notes they left themselves get their own section.
@@ -92,11 +130,11 @@ ${handoffs
     : `<p class="calm">Nothing needs you right now.</p>`;
   const top = needs + leftOff;
 
-  // Team now: each person's latest update from the last 48 hours.
+  // Team now: each person's latest update from the last 14 days.
   const { results: team } = await env.LEDGER_DB.prepare(
     `SELECT a.id, a.display_name, u.kind, u.summary, u.details, u.paths, u.repo, u.branch, u.updated_at
      FROM authors a LEFT JOIN updates u ON u.id = (
-       SELECT u2.id FROM updates u2 WHERE u2.author_id = a.id AND u2.updated_at > ?1 AND (u2.expires_at IS NULL OR u2.expires_at > ?2)
+       SELECT u2.id FROM updates u2 WHERE u2.author_id = a.id AND u2.updated_at > ?1 AND (+u2.expires_at IS NULL OR u2.expires_at > ?2)
        ORDER BY u2.updated_at DESC LIMIT 1)
      WHERE a.revoked_at IS NULL
      ORDER BY u.updated_at IS NULL, u.updated_at DESC, a.display_name`,
@@ -116,21 +154,13 @@ ${handoffs
 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px"><span style="font-weight:600">${escapeHtml(p.display_name)}</span>
 <span class="chip${warn ? " warn" : ""}">${escapeHtml(has ? (working ? "working" : (p.kind ?? "")) : "no updates")}</span></div>
 <span class="muted small" style="white-space:nowrap">${has ? ago(now, p.updated_at!) : ""}</span>
-<div class="body"><span${has ? "" : ' class="muted"'}>${has ? escapeHtml(text) : "Nothing shared in the last 48 hours."}</span>${where ? `<span class="mono muted">${escapeHtml(where)}</span>` : ""}${has ? detailsFold(p.details, p.summary) : ""}</div></article>`;
+<div class="body"><span${has ? "" : ' class="muted"'}>${has ? escapeHtml(text) : "Nothing shared in the last 14 days."}</span>${where ? `<span class="mono muted">${escapeHtml(where)}</span>` : ""}${has ? detailsFold(p.details, p.summary) : ""}<a class="small" style="text-decoration:underline;color:var(--accent-text)" href="/record?who=${encodeURIComponent(p.id)}" aria-label="Everything ${escapeHtml(p.display_name)} shared">Everything they shared</a></div></article>`;
     })
     .join("");
 
-  // Last 48 hours: newest first, five unless the viewer asks for all.
-  const rows = await feedRows(env, now, { sinceHours: 48, limit: 100 });
-  const shown = showAll ? rows : rows.slice(0, 5);
-  const activity = shown.length
-    ? `<ol class="timeline card">${shown
-        .map(
-          (r) => `<li><span class="small"><strong style="font-weight:600">${escapeHtml(r.who)}</strong> <span class="muted">${escapeHtml(VERB[r.kind] ?? r.kind)}</span></span>
-<span class="small">${escapeHtml(r.summary ?? `${r.branch ? `${r.branch} · ` : ""}${r.paths.length} file${r.paths.length === 1 ? "" : "s"}`)}</span>${detailsFold(r.details, r.summary)}<span class="tiny muted">${age(r.age_s)}${r.repo ? ` · ${escapeHtml(r.repo)}` : ""}</span></li>`,
-        )
-        .join("")}${!showAll && rows.length > 5 ? `<li style="padding:0"><a class="more" href="/feed?all=1">Show all ${rows.length}</a></li>` : ""}</ol>`
-    : `<p class="calm">Nothing shared in the last 48 hours.</p>`;
+  // Last 7 days: the newest five; the rest is in the record.
+  const rows = (await feedRows(env, now, { sinceHours: 168, limit: 100 })).slice(0, 5); // repos off the allowlist are dropped after the read
+  const activity = `${rows.length ? `<ol class="timeline card">${rows.map(timelineRow).join("")}</ol>` : `<p class="calm">Nothing shared in the last 7 days.</p>`}<a class="btn" href="/record">Everything the team shared</a>`;
 
   // Team knowledge: search results, or the newest notes.
   let notes: NoteRow[] = [];
@@ -162,7 +192,7 @@ ${"snippet" in n ? `<span class="small muted">${escapeHtml(String((n as NoteRow 
     body: `<main>${top}
 <div class="cols">
 <section class="col-main" aria-labelledby="team"><div class="head"><h2 id="team">Team now</h2><span class="muted small">latest from each person</span></div>${people}</section>
-<section class="col-side" aria-labelledby="act"><div class="head"><h2 id="act">Last 48 hours</h2></div>${activity}</section>
+<section class="col-side" aria-labelledby="act"><div class="head"><h2 id="act">Last 7 days</h2></div>${activity}</section>
 </div>
 <section aria-labelledby="know" style="display:flex;flex-direction:column;gap:12px"><div class="head"><h2 id="know">${knowledgeHead}</h2><span class="muted small">how things work and why · never expires</span></div>
 ${cards ? `<div class="notes">${cards}</div>` : `<p class="calm">${knowledgeEmpty}</p>`}</section>
@@ -179,7 +209,7 @@ function noteRow(n: NoteMeta, now: number, title: string, chip: [label: string, 
 
 async function mePage(env: Env, viewer: Viewer, now: number): Promise<Response> {
   const m = await myNotes(env, viewer.login, now);
-  const recent = await feedRows(env, now, { author: viewer.login, notKind: "heartbeat", sinceHours: 168, limit: POSTS_MAX + 1 });
+  const recent = await feedRows(env, now, { author: viewer.login, notKind: "heartbeat", sinceHours: 30 * 24, limit: POSTS_MAX + 1 });
   const posts = recent.slice(0, POSTS_MAX);
   // A footer whenever a list holds back items, so a capped list never reads as complete.
   const capNote = (shown: number, total: number) => (total > shown ? `Showing ${shown} of ${total}.` : "");
@@ -193,7 +223,7 @@ async function mePage(env: Env, viewer: Viewer, now: number): Promise<Response> 
       count: String(m.fromYou.total), footer: capNote(m.fromYou.items.length, m.fromYou.total), items: m.fromYou.items.map((n) => { const to = n.to_name ?? n.to_author ?? ""; return noteRow(n, now, `To ${to}: ${n.title}`, open(n) ? ["waiting", true] : [`${to} took it on`, false]); }) },
     { id: "knowledge", name: "Your knowledge notes", hint: "team-wide · never expire", empty: "You haven't saved any knowledge notes.",
       count: String(m.knowledge.total), footer: capNote(m.knowledge.items.length, m.knowledge.total), items: m.knowledge.items.map((n) => noteRow(n, now, n.title, null)) },
-    { id: "posts", name: "Your posts", hint: "last 7 days · status posts expire after 2 days, decisions never", empty: "Nothing posted in the last 7 days.",
+    { id: "posts", name: "Your posts", hint: "last 30 days · the team's record keeps posts for a year, decisions for good", empty: "Nothing posted in the last 30 days.",
       count: recent.length > POSTS_MAX ? `${POSTS_MAX}+` : String(posts.length), footer: recent.length > POSTS_MAX ? `Showing the latest ${POSTS_MAX}.` : "",
       items: posts.map((r) => `<li><div class="row"><div class="grow"><span class="small">${escapeHtml(r.summary ?? `${r.branch ? `${r.branch} · ` : ""}${r.paths.length} file${r.paths.length === 1 ? "" : "s"}`)}</span>
 ${detailsFold(r.details, r.summary)}<span class="tiny muted">${age(r.age_s)} · ${escapeHtml(r.kind)}${r.repo ? ` · ${escapeHtml(r.repo)}` : ""}${r.branch ? ` · ${escapeHtml(r.branch)}` : ""}</span></div></div></li>`) },
@@ -360,8 +390,8 @@ export async function web(env: Env, req: Request, path: string, now: number): Pr
     const login = await readSession(env, req, now);
     if (!login) throw new HttpError(401, "unauthorized", "sign in at /login first");
     const q = new URL(req.url).searchParams;
-    const sinceHours = Number(q.get("since_hours") ?? "48");
-    if (!Number.isInteger(sinceHours) || sinceHours < 1 || sinceHours > 168) throw new HttpError(400, "bad_since", "since_hours must be an integer from 1 to 168");
+    const sinceHours = Number(q.get("since_hours") ?? "168");
+    if (!Number.isInteger(sinceHours) || sinceHours < 1 || sinceHours > RECORD_DAYS * 24) throw new HttpError(400, "bad_since", `since_hours must be an integer from 1 to ${RECORD_DAYS * 24}`);
     const author = q.get("author") === "me" ? login : (q.get("author") ?? undefined);
     if (author && !/^[a-z0-9-]{1,39}$/i.test(author)) throw new HttpError(400, "bad_author", "author must be a GitHub login or 'me'");
     const res = json({ rows: await feedRows(env, now, { author, sinceHours, limit: 200 }) });
@@ -373,6 +403,11 @@ export async function web(env: Env, req: Request, path: string, now: number): Pr
     if (req.method !== "GET") return null;
     const v = await requireSession(env, req, now, "/feed");
     return v instanceof Response ? v : feedPage(env, req, v, now);
+  }
+
+  if (path === "/record" && req.method === "GET") {
+    const v = await requireSession(env, req, now, "/record");
+    return v instanceof Response ? v : recordPageHtml(env, req, v, now);
   }
 
   if (path === "/me" && req.method === "GET") {

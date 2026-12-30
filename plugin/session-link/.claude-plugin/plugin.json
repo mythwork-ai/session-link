@@ -1,6 +1,6 @@
 {
   "name": "session-link",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "description": "Links a team's Claude Code sessions through that team's own session-link server: Claude reads and posts team status through the bundled connector, and gets a warning before editing a file a teammate is changing.",
   "author": {
     "name": "Ethan Luh"
@@ -28,7 +28,7 @@
     "auto_post_updates": {
       "type": "boolean",
       "title": "Auto-post status updates",
-      "description": "After each new commit in a team repo, let Claude post a status update (a one-line summary plus details on scope and why) without asking \"Share status with team?\" (at most every 10 minutes; each replaces your session's previous one). It tells you what it posted. Other milestones, handoffs and knowledge notes still ask. Off by default.",
+      "description": "After each new commit in a team repo, let Claude post a status update (a one-line summary plus details on scope and why) without asking \"Share status with team?\" (at most every 10 minutes; each stays in the team's record). It tells you what it posted. Other milestones, handoffs and knowledge notes still ask. Off by default.",
       "default": false,
       "required": false
     },

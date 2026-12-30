@@ -62,7 +62,7 @@ describe("POST /v1/gh", () => {
     const row = await E.LEDGER_DB.prepare("SELECT summary, updated_at, expires_at FROM updates").first<{ summary: string; updated_at: number; expires_at: number }>();
     expect(row!.summary).toBe("opened PR #42: newer");
     expect(Math.abs(row!.updated_at - (Date.now() - 3_600_000))).toBeLessThan(5_000);
-    expect(row!.expires_at - row!.updated_at).toBe(7 * 86_400_000);
+    expect(row!.expires_at - row!.updated_at).toBe(365 * 86_400_000);
   });
 
   it("clamps future and ancient timestamps", async () => {

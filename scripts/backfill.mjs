@@ -8,7 +8,7 @@
 //
 // Without --send it only prints what it would replay. Uses your `gh` login to read GitHub.
 // Each payload carries the event's original time, and the Worker ages the row from it, so a
-// six-day-old push lands already expired and a PR keeps only its remaining days.
+// six-day-old push has 24 of its 30 days left.
 // Push events from the org events API carry no file lists, so backfilled pushes have no paths.
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
