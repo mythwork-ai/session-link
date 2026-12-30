@@ -11,7 +11,7 @@ Never run a second machine: each would have its own database.
 
 ## Secrets
 
-Secrets are encrypted with dotenvx in `.env.prod`, which is committed and copied into the image. The Fly app holds one secret, `DOTENV_PRIVATE_KEY_PROD`, and the server refuses to start if it cannot decrypt the file. The same key is in the untracked `.env.keys` beside `.env.prod`, only on machines given it. Settings that are not secret are in `fly.toml`.
+Secrets are encrypted with dotenvx in `.env.prod`, which is committed and copied into the image. The Fly app holds one secret, `DOTENV_PRIVATE_KEY_PROD`, and the server refuses to start if it cannot decrypt the file. The same key is in the untracked `.env.keys` beside `.env.prod`, only on machines given it. `GITHUB_CLIENT_ID` is public, so it is plain text there. Other settings that are not secret are in `fly.toml`.
 
 - Add or change a secret (needs no key): `dotenvx set NAME value -f .env.prod`, commit, merge.
 - A new setting name must also be listed in `runtime.mjs`.

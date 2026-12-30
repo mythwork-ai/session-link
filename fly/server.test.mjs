@@ -62,7 +62,7 @@ test("every page the Worker serves is reachable", async () => {
 });
 
 test("production secrets are encrypted", async () => {
-  const lines = (await readFile(new URL("../.env.prod", import.meta.url), "utf8")).split("\n").filter((l) => /^[A-Z]/.test(l) && !l.startsWith("DOTENV_PUBLIC_KEY"));
+  const lines = (await readFile(new URL("../.env.prod", import.meta.url), "utf8")).split("\n").filter((l) => /^[A-Z]/.test(l) && !/^(DOTENV_PUBLIC_KEY_PROD|GITHUB_CLIENT_ID)=/.test(l));
   assert.ok(lines.length > 0);
   for (const line of lines) assert.match(line, /^[A-Z_]+="?encrypted:/, line.split("=")[0]);
 });
