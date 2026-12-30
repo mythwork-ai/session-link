@@ -1,0 +1,13 @@
+{
+  "name": "session-link-fly",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@dotenvx/dotenvx": "2.38.2",
+    "miniflare": "5.20261217.1"
+  }
+}
