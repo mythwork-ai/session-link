@@ -268,6 +268,13 @@ node --test test/setup.test.mjs test/outcomes.test.mjs       # setup and outcome
 
 CI runs all of these on every PR. Changes under `plugin/`, `worker/src/safety/`, `worker/src/auth/` and `.github/` need code-owner review.
 
+**Deploy on merge.** Every push to `main` that passes CI can go to the team's server on Fly by itself. The `deploy` job is skipped until someone with access to the Fly app sets it up, once:
+1. Commit the `fly.toml` and `Dockerfile` that the server is built from. The server must apply new files in `worker/migrations/` before it starts serving, or in a `release_command`.
+2. Make a token that can deploy only this app, `fly tokens create deploy -a <app>`, and store it: `gh secret set FLY_API_TOKEN --env production`. Under Settings, Environments, `production` must exist first and allow only the branch `main`, so that no other branch can use the token.
+3. Set the variables: `gh variable set PUBLIC_URL --body https://<your instance>`, then `gh variable set FLY_APP --body <app>`. The second one turns the job on.
+
+After each deploy the job checks that `/feed` and `/mcp` still ask for a sign-in, and fails if they don't. To go back, revert the commit on `main`. To stop deploying, run `gh variable delete FLY_APP`. An instance on Cloudflare is deployed by hand with `npm run setup`, which applies migrations first.
+
 ## Moving an instance
 
 To move to a new Cloudflare account or domain:

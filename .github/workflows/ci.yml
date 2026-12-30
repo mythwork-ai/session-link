@@ -40,3 +40,42 @@ jobs:
           node --test test/hooks/hooks.test.mjs
           node --test test/setup.test.mjs
           node --test test/outcomes.test.mjs
+  # Puts main on the team's server once both jobs above pass. Skipped until the repo variable FLY_APP is set
+  # (README, "Deploy on merge"), so a fork or another org's copy never deploys. Pull requests never reach the token.
+  deploy:
+    needs: [worker, hooks]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.FLY_APP != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    # One at a time, and never stopped halfway through a migration.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      FLY_APP: ${{ vars.FLY_APP }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the setup
+        run: |
+          for f in fly.toml Dockerfile; do [ -f "$f" ] || { echo "::error::$f is missing from the repo, so Fly cannot build the server"; exit 1; }; done
+          [ -n "$PUBLIC_URL" ] || { echo "::error::Set the repo variable PUBLIC_URL to the server's address"; exit 1; }
+      # Pinned to a commit, because this step can use the deploy token.
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+      - run: flyctl deploy --remote-only --app "$FLY_APP"
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      - name: Check that it answers
+        run: |
+          # Signed out, both must say 401: 200 would mean anyone can read, anything else that it is broken.
+          for path in /feed /mcp; do
+            code=000
+            for _ in 1 2 3 4 5 6; do
+              code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$PUBLIC_URL$path" || true)
+              [ "$code" = 401 ] && break
+              sleep 5
+            done
+            echo "$path: $code"
+            [ "$code" = 401 ] || { echo "::error::$path answered $code instead of 401"; exit 1; }
+          done
