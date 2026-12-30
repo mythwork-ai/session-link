@@ -1,0 +1,35 @@
+app = "agentmade-session-link"
+primary_region = "sjc"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# The database is on this one machine's volume. Never run a second machine.
+[deploy]
+  strategy = "immediate"
+
+[mounts]
+  source = "data"
+  destination = "/data"
+
+[env]
+  PUBLIC_URL = "https://session-link.agentmade.ai"
+  ALLOWED_REPOS = "github.com/mythwork-ai/*"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/v1/health"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "30s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

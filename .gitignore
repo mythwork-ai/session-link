@@ -6,3 +6,7 @@ node_modules/
 coverage/
 # Each instance's generated config (IDs, domain); the template is committed.
 worker/wrangler.jsonc
+fly/dist/
+
+.env*
+!.env.prod
