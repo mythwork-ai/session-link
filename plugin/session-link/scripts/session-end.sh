@@ -79,7 +79,7 @@ if sl_opt_on "${CLAUDE_PLUGIN_OPTION_AUTO_POST_UPDATES:-}" && [ "${SESSION_LINK_
 
 2. Commit update. The session made a commit it never shared. Call post_update once with kind
    \"progress\", repo_url \"$SL_REPO\", branch \"$branch\", paths $paths, client_id
-   \"session-$SL_SESSION\" (so it replaces this session's earlier post), a one-line summary that
+   \"session-$SL_SESSION\" (the key of all posts of this session), a one-line summary that
    starts with the repo or component, and details of at most 1,000 characters that a teammate needs
    (which repos and components it affects and which it doesn't, why, what's next, risks). The user
    turned on auto-posting in the session-link plugin settings, so don't ask."

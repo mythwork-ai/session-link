@@ -1,11 +1,10 @@
 import type { Env } from "../env";
 import { log } from "../http";
-import { DELIVERY_RETENTION_MS, EVENT_RETENTION_MS } from "../safety/limits";
+import { EXPORT_ROWS, DELIVERY_RETENTION_MS, EVENT_RETENTION_MS } from "../safety/limits";
 
 /** Nightly full snapshot to R2 (updates, notes, questions and roster, never tokens). Runs before purge so rows expiring today appear in at least one snapshot. */
-export async function exportAll(env: Env, now: number): Promise<string> {
-  const [updates, authors, notes, questions, answers] = await Promise.all([
-    env.LEDGER_DB.prepare("SELECT * FROM updates ORDER BY created_at").all(),
+export async function exportAll(env: Env, now: number, rowsPerFile = EXPORT_ROWS): Promise<string> {
+  const [authors, notes, questions, answers] = await Promise.all([
     env.LEDGER_DB.prepare("SELECT id, display_name, role, created_at, revoked_at FROM authors ORDER BY id").all(),
     env.LEDGER_DB.prepare("SELECT * FROM notes ORDER BY created_at").all(),
     env.LEDGER_DB.prepare("SELECT * FROM questions ORDER BY created_at").all(),
@@ -13,14 +12,22 @@ export async function exportAll(env: Env, now: number): Promise<string> {
   ]);
   const lines = [
     ...authors.results.map((row) => JSON.stringify({ table: "authors", row })),
-    ...updates.results.map((row) => JSON.stringify({ table: "updates", row })),
     ...notes.results.map((row) => JSON.stringify({ table: "notes", row })),
     ...questions.results.map((row) => JSON.stringify({ table: "questions", row })),
     ...answers.results.map((row) => JSON.stringify({ table: "answers", row })),
   ];
-  const key = `exports/${new Date(now).toISOString().slice(0, 10)}.jsonl`;
-  await env.EXPORTS.put(key, lines.join("\n") + "\n", { httpMetadata: { contentType: "application/x-ndjson" } });
-  return key;
+  const day = `exports/${new Date(now).toISOString().slice(0, 10)}`;
+  const put = (key: string, all: string[]) => env.EXPORTS.put(key, all.join("\n") + "\n", { httpMetadata: { contentType: "application/x-ndjson" } });
+  // A year of updates may not fit in the Worker's memory, and the purge waits for this: a file per EXPORT_ROWS of them.
+  let after = "";
+  for (let file = 1; ; file++) {
+    const { results } = await env.LEDGER_DB.prepare("SELECT * FROM updates WHERE id > ? ORDER BY id LIMIT ?").bind(after, rowsPerFile).all<{ id: string }>();
+    const updates = results.map((row) => JSON.stringify({ table: "updates", row }));
+    if (file === 1) await put(`${day}.jsonl`, [...lines, ...updates]);
+    else if (updates.length) await put(`${day}-${file}.jsonl`, updates);
+    if (results.length < rowsPerFile) return `${day}.jsonl`;
+    after = results.at(-1)!.id;
+  }
 }
 
 /** Hard-deletes expired rows, events past retention, and old delivery IDs. Filtering alone would keep them forever. */

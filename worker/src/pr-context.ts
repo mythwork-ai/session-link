@@ -1,5 +1,6 @@
 import type { Env } from "./env";
-import type { ViewRow } from "./db";
+import { ACTIVE, EARLIER, type ViewRow } from "./db";
+import { CURRENT_MS } from "./safety/limits";
 import { knowledgePaths, type NoteRow } from "./notes";
 import { pathsOverlap } from "./overlap";
 import { isAllowed, loadAllowlist } from "./safety/allowlist";
@@ -8,31 +9,32 @@ export const PR_CONTEXT_MAX = 1500;
 // Teammate text is stored without HTML or backticks but may still hold markdown; escape it so a
 // summary or title can't add links or images to someone else's PR.
 const md = (s: string | null) => (s ?? "").replace(/[\\[\]()!*_#|~{}+]/g, "\\$&");
-const ACTIVE = "(u.expires_at IS NULL OR u.expires_at > ?) AND a.revoked_at IS NULL";
+/** Your own posts take at most this many lines, so decisions, notes and handoffs still fit. */
+const OWN_MAX = 5;
 
 /**
- * Markdown for a PR description: the caller's posts on the branch, team decisions and knowledge
+ * Markdown for a PR description: the caller's recent posts on the branch, team decisions and knowledge
  * notes whose paths overlap the branch's, and handoffs about the branch. "" when none apply.
  * Note bodies are never included, only titles and links, and all teammate text is markdown-escaped.
  */
 export async function prContext(env: Env, login: string, repo: string, branch: string, now: number): Promise<string> {
   const { results: mine } = await env.LEDGER_DB.prepare(
     `SELECT u.*, a.display_name FROM updates u JOIN authors a ON a.id = u.author_id
-     WHERE u.author_id = ? AND u.repo = ? AND u.branch = ? AND ${ACTIVE} ORDER BY u.updated_at DESC LIMIT 20`,
+     WHERE u.author_id = ? AND u.repo = ? AND u.branch = ? AND u.updated_at > ? AND u.client_id NOT LIKE '${EARLIER}%' AND ${ACTIVE} ORDER BY u.updated_at DESC LIMIT 20`,
   )
-    .bind(login, repo, branch, now)
+    .bind(login, repo, branch, now - CURRENT_MS, now)
     .all<ViewRow>();
   const paths = [...new Set(mine.flatMap((r) => JSON.parse(r.paths) as string[]))];
   const touches = (p: string[]) => p.some((a) => paths.some((b) => pathsOverlap(a, b)));
   const link = (id: string) => `${env.PUBLIC_URL}/notes/${id}`;
 
   const lines: string[] = [];
-  for (const r of mine) if (r.summary && r.kind !== "heartbeat") lines.push(`- ${r.kind === "decision" ? "Decision" : "Update"}: ${md(r.summary)}`);
+  for (const r of mine.filter((m) => m.summary && m.kind !== "heartbeat").slice(0, OWN_MAX)) lines.push(`- ${r.kind === "decision" ? "Decision" : "Update"}: ${md(r.summary)}`);
 
   if (paths.length) {
     const { results: decisions } = await env.LEDGER_DB.prepare(
       `SELECT u.*, a.display_name FROM updates u JOIN authors a ON a.id = u.author_id
-       WHERE u.kind = 'decision' AND u.repo = ? AND u.author_id != ? AND ${ACTIVE} ORDER BY u.updated_at DESC LIMIT 50`,
+       WHERE u.kind = 'decision' AND u.repo = ? AND u.author_id != ? AND u.client_id NOT LIKE '${EARLIER}%' AND ${ACTIVE} ORDER BY u.updated_at DESC LIMIT 50`,
     )
       .bind(repo, login, now)
       .all<ViewRow>();

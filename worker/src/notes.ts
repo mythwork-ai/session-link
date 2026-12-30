@@ -149,7 +149,7 @@ export async function handoffsFor(env: Env, login: string, now: number): Promise
 
 /** Each /me list shows at most this many and reports how many it left out. */
 export const MY_LIST_MAX = 100;
-/** Posts on /me and in my_notes: the latest this many from the last 7 days. */
+/** Posts on /me and in my_notes: the latest this many from the last 30 days. */
 export const POSTS_MAX = 50;
 
 export interface MyList<T> {

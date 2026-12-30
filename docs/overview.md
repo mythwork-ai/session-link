@@ -10,7 +10,7 @@ session-link gives the team's Claude sessions one shared memory, with these kind
 
 | Entry | What it is | How long it lives |
 |---|---|---|
-| **Status** | One sentence: what you're doing and why, plus repo, branch and files. Kinds: progress, status, blocker, ask, decision. | 2 days (decisions: forever) |
+| **Status** | One sentence: what you're doing and why, plus repo, branch and files. Kinds: progress, status, blocker, ask, decision. | 1 year (decisions: forever) |
 | **Handoff** | A structured note from one person to another: goal, done, remaining, decisions and why, gotchas, how to test, branch/PR, key files. Private to the two of you. | 30 days open, 14 days after it's accepted |
 | **Knowledge** | How something works and why: design, decisions, rejected options, where things live. Searchable by everyone. | Forever, until replaced |
 | **Note to yourself** | Where you left off: goal, done, next step, open questions, branch. Only you see it. | 14 days |

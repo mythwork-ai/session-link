@@ -583,7 +583,7 @@ test("session-end posts only a commit the Stop hook never asked about, with auto
   commit(dir, "new.ts");
   const args = await go();
   assert.ok(canPost(args));
-  assert.match(args, /client_id\s+"session-sess1"/, "replaces this session's earlier post");
+  assert.match(args, /client_id\s+"session-sess1"/, "the key of all posts of this session");
   assert.match(args, /"new.ts"/);
   assert.ok(!canPost(await go({ SESSION_LINK_ASK_MIN: "0" })), "ASK_MIN=0 turns it off");
   await run("stop.sh", { cwd: dir }, { SESSION_LINK_ASK_MIN: "0" });

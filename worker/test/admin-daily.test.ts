@@ -77,6 +77,16 @@ describe("daily job", () => {
     expect(lines.map((l) => l.table)).toEqual(["authors", "updates"]);
   });
 
+  it("splits a large snapshot over files without losing a row", async () => {
+    await author("erin");
+    for (let i = 0; i < 5; i++) await post("erin", { summary: `row ${i}` });
+    await exportAll(E, Date.UTC(2026, 10, 25), 2);
+    const { objects } = await E.EXPORTS.list({ prefix: "exports/2026-11-25" });
+    const text = (await Promise.all(objects.map(async (o) => (await E.EXPORTS.get(o.key))!.text()))).join("");
+    expect(objects.length).toBe(3);
+    expect([...text.matchAll(/row \d/g)].map((m) => m[0]).sort()).toEqual(["row 0", "row 1", "row 2", "row 3", "row 4"]);
+  });
+
   it("scheduled handler runs export + purge", async () => {
     const ctx = createExecutionContext();
     const today = `exports/${new Date().toISOString().slice(0, 10)}.jsonl`;

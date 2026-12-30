@@ -22,22 +22,22 @@ session-link links a small team's Claude Code sessions through one shared ledger
 
 **PR context, with your yes.** After Claude creates a PR with `gh pr create`, it calls `pr_context` for the branch. That returns your updates on the branch, team decisions and knowledge notes about the same files, and any handoff for it, as links. If there is anything, Claude shows it and asks "Add team context to the PR description?". PR descriptions can be public, so it never adds it without that yes.
 
-**People** sign in with GitHub at `/feed` to see who is active and the last 48 hours of updates.
+**People** sign in with GitHub at `/feed` to see who is working on what, the last 7 days and the record of everything shared.
 
-**Your notes.** `/me` (the **Your notes** button in the header) lists your notes, open items first: notes to yourself, handoffs to you and from you with whether they were picked up, your knowledge notes, and your posts from the last 7 days. Each list shows up to 100 notes (the latest 50 posts) and says when it holds some back. In a session, ask "show my handoffs" or "did Sam pick up my handoff?" and Claude calls `my_notes` for the same lists.
+**Your notes.** `/me` (the **Your notes** button in the header) lists your notes, open items first: notes to yourself, handoffs to you and from you with whether they were picked up, your knowledge notes, and your posts from the last 30 days. Each list shows up to 100 notes (the latest 50 posts) and says when it holds some back. In a session, ask "show my handoffs" or "did Sam pick up my handoff?" and Claude calls `my_notes` for the same lists.
 
 ## Using it day to day
 
 - **Let it read.** At the start of a session in a team repo, Claude checks the feed on its own and tells you if anyone is on the same files. You can also ask at any time: "is anyone working on `src/auth`?" (Claude calls `who_is_touching`), or "what's the team doing?" (`read_feed`).
 - **Say yes at real milestones.** When Claude asks "Share status with team?", say yes if a teammate would change what they do because of it: you started something others might touch, you're blocked, you decided something, or you opened a PR. Edit the draft so it says *why*, not just *what*. Say no to experiments and throwaway work.
 - **Share early for overlap.** Overlap warnings only know about paths someone has shared. If you're starting on a shared area, say "share that I'm starting on the auth refactor" before the first commit, and teammates' sessions will warn before touching those files.
-- **Fix mistakes right away.** "Delete my last session-link update" (Claude calls `delete_my_update`). A newer update from the same session replaces the older one automatically.
+- **Fix mistakes right away.** "Delete my last session-link update" (Claude calls `delete_my_update`). A newer update from the same session does not remove the older one: every post stays in the record until you delete it.
 - **Hand off, don't just leave.** Before switching away from unfinished work someone else will pick up, say "hand this off to <name>".
 - **Leave yourself a note.** When you stop mid-task, Claude offers "Save where you left off?". Your next session in that repo offers to load it. With **Automatic notes to self** on, Claude saves and loads the note without asking. Notes to yourself are private and last 14 days.
 - **Turn on presence if you'd rather not think about sharing.** `/plugin` → session-link → settings → **Share presence**. It shares repo, branch and file paths only.
 - **Skip the per-post prompts.** In the same settings, **Auto-post status updates** posts your commit updates without asking, and **Automatic notes to self** saves where you left off and loads it at your next session without asking.
 - **Save the why when something lands.** When Claude offers "Save how this works for the team?" after a merge, say yes for anything someone might build on later.
-- **Glance without Claude.** `https://<your instance>/feed` shows who's active and the last 48 hours. `/me` shows everything of yours, including handoffs you sent and notes already picked up.
+- **Glance without Claude.** `https://<your instance>/feed` shows each person's latest update from the last 14 days. `/record` shows everything the team shared, for everyone or one person. `/me` shows everything of yours, including handoffs you sent and notes already picked up.
 
 ## Examples
 
@@ -66,11 +66,11 @@ session-link links a small team's Claude Code sessions through one shared ledger
 
 ### Blocked on someone
 
-You can't test a migration without staging database credentials. Tell Claude "share that I'm blocked on staging DB credentials", or say yes when it offers. It posts a `blocker` row with no file paths. Teammates see it in `read_feed` for that repo, or by asking "is anyone blocked or asking for something?" (Claude calls `read_feed` with `kind`). It also shows on `/feed`. Blockers expire after 2 days; post again if it's still true.
+You can't test a migration without staging database credentials. Tell Claude "share that I'm blocked on staging DB credentials", or say yes when it offers. It posts a `blocker` row with no file paths. Teammates see it in `read_feed` for that repo, or by asking "is anyone blocked or asking for something?" (Claude calls `read_feed` with `kind`). It also shows on `/feed`. When it is solved, tell Claude: it posts that and marks the blocker as followed (`supersedes`), so it stops showing as open. It stays in the record.
 
 ### A decision the team should know
 
-You decide that billing webhooks retry five times with backoff, then go to a dead-letter queue. Claude offers to share it as a `decision` and you say yes. Decisions never expire. They show in a teammate's session-start `read_feed` for that repo during the first 48 hours, and anyone can find them later with "any decisions in this repo from the last week?". Write anything permanent into the repo's docs or CLAUDE.md too; the ledger is for awareness, not the record.
+You decide that billing webhooks retry five times with backoff, then go to a dead-letter queue. Claude offers to share it as a `decision` and you say yes. Decisions never expire. They show in a teammate's session-start `read_feed` for that repo during the first 7 days, and anyone can find them later with "any decisions in this repo from the last week?". Write anything permanent into the repo's docs or CLAUDE.md too; the ledger is for awareness, not the record.
 
 ### Asking the whole team
 
@@ -134,7 +134,7 @@ If you'd rather not be asked, turn on the `auto_closeout` plugin setting (off by
 
 ### Catching up after a day off
 
-Ask Claude "what has the team been up to in the last two days?". It calls `read_feed(since_hours=48)`, or up to 168 for a week, and summarizes. Or open `/feed` in a browser.
+Ask Claude "what has the team been up to in the last two days?". It calls `read_feed(since_hours=48)`, or up to 8760 for a year, and summarizes. Or open `/feed` in a browser.
 
 ## What gets recorded, and what never does
 
@@ -146,14 +146,14 @@ Rows expire on their own:
 
 | Row type | Expires after |
 |---|---|
-| Status, progress, blocker and ask posts | 2 days |
+| Status, progress, blocker and ask posts | 1 year |
 | Decisions | Never (see design.md) |
-| Pushes (webhook) | 1 day |
-| PRs (webhook) | 7 days |
+| Pushes (webhook) | 30 days |
+| PRs (webhook) | 1 year |
 | Presence (repo, branch, paths) | About 4 hours after the last edit |
 | Notes to yourself | 14 days |
 
-A daily job hard-deletes expired rows. You can delete any of your own rows at any time with `delete_my_update`. `SESSION_LINK_OFF=1` stops all hooks on a machine.
+A daily job hard-deletes expired rows. You can delete any of your own rows at any time with `delete_my_update`. That takes it out of the ledger, but the nightly backups, which only the person who runs the instance can read, still hold it. `SESSION_LINK_OFF=1` stops all hooks on a machine.
 
 ## Who can get in
 

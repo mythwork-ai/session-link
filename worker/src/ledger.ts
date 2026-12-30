@@ -1,7 +1,7 @@
 import type { Env } from "./env";
-import { crossRepoIntent, repoRows, type UpdateRow, type ViewRow } from "./db";
+import { EARLIER, crossRepoIntent, repoRows, type UpdateRow, type ViewRow } from "./db";
 import { isAllowed, loadAllowlist } from "./safety/allowlist";
-import { DIGEST_OTHER_ROWS, DIGEST_PATHS_PER_ROW, DIGEST_REPO_ROWS, MAP_MAX_PATHS, OTHER_REPO_WINDOW_MS } from "./safety/limits";
+import { DIGEST_OTHER_ROWS, DIGEST_PATHS_PER_ROW, DIGEST_REPO_ROWS, MAP_MAX_PATHS, MAP_PUSH_WINDOW_MS, MAP_WINDOW_MS, OTHER_REPO_WINDOW_MS } from "./safety/limits";
 
 export interface DigestRow {
   id?: string;
@@ -16,6 +16,8 @@ export interface DigestRow {
   summary: string | null;
   details: string | null;
   age_s: number;
+  /** A later post of the same person took its place: history, not what holds now. */
+  followed?: true;
 }
 export interface PathOwner {
   who: string;
@@ -30,9 +32,13 @@ interface Viewer {
   authorId: string;
   sessionId: string;
   now: number;
+  /** How far back a row still counts here; the edit warnings' window unless said otherwise. */
+  windowMs?: number;
 }
 
-function toRow(r: ViewRow, self: boolean, now: number): DigestRow {
+export const followed = (r: UpdateRow): { followed?: true } => (r.client_id.startsWith(EARLIER) ? { followed: true } : {});
+
+export function toRow(r: ViewRow, self: boolean, now: number): DigestRow {
   const paths = JSON.parse(r.paths) as string[];
   return {
     who: self ? "you (other session)" : r.display_name,
@@ -46,6 +52,7 @@ function toRow(r: ViewRow, self: boolean, now: number): DigestRow {
     summary: r.summary,
     details: r.details,
     age_s: Math.max(0, Math.round((now - r.updated_at) / 1000)),
+    ...followed(r),
   };
 }
 
@@ -56,13 +63,14 @@ function toRow(r: ViewRow, self: boolean, now: number): DigestRow {
  */
 export async function buildView(env: Env, v: Viewer): Promise<{ rows: DigestRow[]; other: DigestRow[]; map: PathMap }> {
   const allow = await loadAllowlist(env);
-  const [local, cross] = await Promise.all([repoRows(env, v.repo, v.now), crossRepoIntent(env, v.repo, v.now - OTHER_REPO_WINDOW_MS, v.now)]);
+  const [local, cross] = await Promise.all([repoRows(env, v.repo, v.now - (v.windowMs ?? MAP_WINDOW_MS), v.now), crossRepoIntent(env, v.repo, v.now - OTHER_REPO_WINDOW_MS, v.now)]);
   const rows: DigestRow[] = [];
   // Null-prototype object: a file named "constructor" or "__proto__" must be an ordinary key.
   const map: PathMap = Object.create(null) as PathMap;
   let mapped = 0;
 
   for (const r of local) {
+    if (r.kind === "push" && v.windowMs === undefined && r.updated_at <= v.now - MAP_PUSH_WINDOW_MS) continue;
     const self = r.author_id === v.authorId;
     if (self && !(r.kind === "heartbeat" && r.session_id !== null && r.session_id !== v.sessionId)) continue;
     const row = toRow(r, self, v.now);

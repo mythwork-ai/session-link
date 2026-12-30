@@ -292,9 +292,8 @@ describe("pages", () => {
     const feed = (await page("/feed", "alex")).body;
     expect(feed).toMatch(/step \d of the refactor/);
     expect(feed).toContain('class="card person warn"');
-    expect(feed).toContain("Nothing shared in the last 48 hours.");
-    expect(feed).toContain("Show all 7");
-    expect((await page("/feed?all=1", "alex")).body).not.toContain("Show all");
+    expect(feed).toContain("Nothing shared in the last 14 days.");
+    expect(feed).toContain('href="/record"');
   });
 
   it("/notes/<id> hides a handoff from third parties", async () => {
